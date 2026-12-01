@@ -512,7 +512,15 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
         elif isinstance(self.parcel_data.get("delivery_point"), dict):
             point = self.parcel_data["delivery_point"]
 
-        if isinstance(point, dict):
+        # A courier delivery has the home address as its "point".
+        to_door = isinstance(delivery, dict) and delivery.get("method") == "COURIER"
+        if isinstance(point, dict) and to_door:
+            address = point.get("address") or {}
+            parts = [address.get("address"), address.get("postal_code"), address.get("city")]
+            delivery_address = ", ".join(" ".join(str(part).split()) for part in parts if part)
+            if delivery_address:
+                attrs["delivery_address"] = delivery_address
+        elif isinstance(point, dict):
             address = point.get("address") or {}
             parts = [
                 point.get("name"),
