@@ -38,8 +38,9 @@ class GlsApi:
     API_KEY = "dev_mobile_E7TW5Kd04e1xUcGvLf3TFPN8csa15oMdXCMQGqqLKs="
     HMAC_SECRET = "Qhb7YyatnA60UoKGiTgdhn1fU0BvD"
     API_BASE = "https://mygls.gls-poland.com.pl/api/v1"
-    TRACKING_SHIPMENT_URL = f"{API_BASE}/mygls-tracking/tracking/shipment"
-    SESSION_URL = f"{API_BASE}/mygls-user/user/session"
+    # GLS's endpoints for integrations like this one; mygls-tracking and mygls-user are reserved for the mobile app.
+    TRACKING_SHIPMENT_URL = f"{API_BASE}/ha/tracking/shipment"
+    SESSION_URL = f"{API_BASE}/ha/user/session"
 
     def __init__(self, session: aiohttp.ClientSession, session_id: str | None = None):
         self._session = session
