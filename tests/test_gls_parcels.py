@@ -82,11 +82,47 @@ class GlsParcelListTests(unittest.TestCase):
         method, url = calls[0]
         parsed = urlparse(url)
         self.assertEqual(method, "GET")
-        self.assertTrue(parsed.path.endswith("/mygls-tracking/tracking/shipment/paged"))
+        self.assertEqual(parsed.path, "/api/v1/ha/tracking/shipment/paged")
         self.assertEqual(
             parse_qs(parsed.query),
             {"size": ["100"], "page": ["0"], "archive": ["false"]},
         )
+
+    def test_parcel_details_use_the_integration_endpoint(self):
+        api_gls = _load_api_gls()
+        api = api_gls.GlsApi(session=None, session_id="session")
+        calls = []
+
+        async def fake_request(method, url):
+            calls.append((method, url))
+            return {}
+
+        api.request = fake_request
+        asyncio.run(api.get_parcel("abc/1", archive=True))
+
+        method, url = calls[0]
+        parsed = urlparse(url)
+        self.assertEqual(method, "GET")
+        self.assertEqual(parsed.path, "/api/v1/ha/tracking/shipment/details/abc%2F1")
+        self.assertEqual(parse_qs(parsed.query), {"archive": ["true"]})
+
+    def test_session_is_registered_through_the_integration_endpoint(self):
+        api_gls = _load_api_gls()
+        api = api_gls.GlsApi(session=None, session_id="session")
+        calls = []
+
+        async def fake_request(method, url, *, json_data=None, ensure_session=True):
+            calls.append((method, url, json_data, ensure_session))
+            return {}
+
+        api.request = fake_request
+        asyncio.run(api.ensure_session())
+
+        method, url, json_data, ensure_session = calls[0]
+        self.assertEqual(method, "POST")
+        self.assertEqual(urlparse(url).path, "/api/v1/ha/user/session")
+        self.assertEqual(json_data["sessionId"], "session")
+        self.assertFalse(ensure_session)
 
 
 class FakeResponse:

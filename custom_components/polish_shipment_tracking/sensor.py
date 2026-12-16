@@ -22,6 +22,7 @@ from .coordinator import ShipmentCoordinator
 from .helpers import (
     get_shipment_entity_id,
     get_account_label,
+    get_inpost_multicompartment,
     get_orlen_pickup_code,
     get_parcel_id,
     get_recipient_contacts,
@@ -497,11 +498,23 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
         if stored_date is not None:
             attrs["stored_date"] = stored_date
 
+        parcel_size = self.parcel_data.get("parcelSize")
+        if parcel_size:
+            attrs["parcel_size"] = parcel_size
+
+        mc = get_inpost_multicompartment(self.parcel_data)
+        attrs["is_multi_compartment"] = mc is not None
+        if mc is not None:
+            attrs["multi_compartment_uuid"] = mc["uuid"]
+            attrs["multi_compartment_presentation"] = mc["presentation"]
+            if mc["shipment_numbers"]:
+                attrs["multi_compartment_shipments"] = mc["shipment_numbers"]
+
     def _add_dpd_attributes(self, attrs: dict) -> None:
         """Add DPD specific attributes."""
         sender = self.parcel_data.get("sender")
         if isinstance(sender, dict):
-            attrs["sender"] = sender.get("name")
+            attrs["sender"] = _dpd_sender_label(sender)
 
         # When the parcel is delivered to a pickup point (PUDO), expose the
         # point details so they show up in the list and dialog like InPost.
@@ -846,6 +859,19 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
             # If not found, it might be delivered or removed. 
             # The async_update_parcels listener will handle removal.
             pass
+
+
+def _dpd_sender_label(sender: dict) -> str:
+    """Return the DPD sender as "Company (Name)", or whichever one is set.
+
+    Business senders fill in the company and often leave the name empty.
+    """
+    name = (sender.get("name") or "").strip()
+    company = (sender.get("company") or "").strip()
+    if company and name and name.casefold() != company.casefold():
+        return f"{company} ({name})"
+    return company or name
+
 
 def _set_allegro_order_attrs(attrs: dict, order: dict, prefix: str) -> None:
     """Order details shared by Allegro sensors and carrier parcels they link to."""
