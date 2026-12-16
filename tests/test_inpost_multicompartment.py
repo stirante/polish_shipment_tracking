@@ -113,7 +113,7 @@ class InPostMulticompartmentTests(unittest.TestCase):
         )
         attrs = {}
         add_attrs(sensor, attrs)
-        self.assertNotIn("is_multi_compartment", attrs)
+        self.assertIs(attrs["is_multi_compartment"], False)
         self.assertNotIn("multi_compartment_uuid", attrs)
 
 

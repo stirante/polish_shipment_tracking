@@ -438,8 +438,8 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
             attrs["parcel_size"] = parcel_size
 
         mc = get_inpost_multicompartment(self.parcel_data)
+        attrs["is_multi_compartment"] = mc is not None
         if mc is not None:
-            attrs["is_multi_compartment"] = True
             attrs["multi_compartment_uuid"] = mc["uuid"]
             attrs["multi_compartment_presentation"] = mc["presentation"]
             if mc["shipment_numbers"]:

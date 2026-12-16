@@ -2172,26 +2172,11 @@ class ShipmentTrackingCard extends HTMLElement {
     return this._localize("labels.shipments_count_many").replace("{count}", String(count));
   }
 
-  _getMcUuid(attrs, entityId) {
-    if (!attrs) return null;
-    const courier = String(attrs.courier || '').toLowerCase();
-    if (!courier.includes('inpost') && !(entityId && entityId.includes('inpost'))) {
-      return null;
-    }
+  _getMcUuid(attrs) {
+    if (!attrs?.multi_compartment_uuid) return null;
     const statusKey = String(attrs.status_key || '').toLowerCase();
     if (['delivered', 'returned', 'cancelled'].includes(statusKey)) return null;
-
-    if (attrs.is_multi_compartment === false) return null;
-    if (attrs.multi_compartment_uuid) {
-      return String(attrs.multi_compartment_uuid);
-    }
-
-    const raw = this._parseRawResponse(attrs.raw_response);
-    const mc = raw?.multiCompartment;
-    if (mc && mc.uuid && mc.collected !== true) {
-      return String(mc.uuid);
-    }
-    return null;
+    return String(attrs.multi_compartment_uuid);
   }
 
   _getFilteredShipmentEntities() {
@@ -2208,7 +2193,7 @@ class ShipmentTrackingCard extends HTMLElement {
   _getMcItems(mcUuid) {
     if (!mcUuid || !this._hass?.states) return [];
     return this._getFilteredShipmentEntities()
-      .filter((id) => this._getMcUuid(this._hass.states[id]?.attributes, id) === mcUuid)
+      .filter((id) => this._getMcUuid(this._hass.states[id]?.attributes) === mcUuid)
       .map((id) => this._hass.states[id])
       .filter(Boolean);
   }
@@ -2275,8 +2260,8 @@ class ShipmentTrackingCard extends HTMLElement {
     const primaryAttrs = primaryItem?.attributes || {};
     const primaryRaw = this._parseRawResponse(primaryAttrs.raw_response);
 
-    let openCode = '';
-    let qrCode = '';
+    const openCodes = new Set();
+    const qrCodes = new Set();
     let location = '';
     let pickUpPoint = null;
     let earliestProgressAttrs = null;
@@ -2285,12 +2270,9 @@ class ShipmentTrackingCard extends HTMLElement {
     ordered.forEach((item) => {
       const attrs = item.attributes || {};
       const raw = this._parseRawResponse(attrs.raw_response);
-      if (!openCode) {
-        openCode = attrs.open_code || attrs.pickup_code || raw.openCode || '';
-      }
-      if (!qrCode && raw.qrCode) {
-        qrCode = raw.qrCode;
-      }
+      const code = attrs.open_code || attrs.pickup_code || raw.openCode;
+      if (code) openCodes.add(code);
+      if (raw.qrCode) qrCodes.add(raw.qrCode);
       if (!location && (attrs.location || attrs.current_location)) {
         location = attrs.location || attrs.current_location;
       }
@@ -2312,8 +2294,9 @@ class ShipmentTrackingCard extends HTMLElement {
       primaryItem,
       primaryAttrs,
       primaryRaw,
-      openCode,
-      qrCode,
+      // A code shared by the whole group goes in its header; separate codes stay on each parcel.
+      openCode: openCodes.size === 1 ? [...openCodes][0] : '',
+      qrCode: qrCodes.size === 1 ? [...qrCodes][0] : '',
       location,
       pickUpPoint,
       progressAttrs: earliestProgressAttrs || primaryAttrs,
@@ -2328,7 +2311,7 @@ class ShipmentTrackingCard extends HTMLElement {
     const mcGroups = new Map();
     entitiesToShow.forEach((entityId) => {
       const stateObj = this._hass.states[entityId];
-      const uuid = this._getMcUuid(stateObj?.attributes, entityId);
+      const uuid = this._getMcUuid(stateObj?.attributes);
       if (uuid) {
         if (!mcGroups.has(uuid)) {
           mcGroups.set(uuid, []);
@@ -2342,7 +2325,7 @@ class ShipmentTrackingCard extends HTMLElement {
 
     entitiesToShow.forEach((entityId) => {
       const stateObj = this._hass.states[entityId];
-      const uuid = this._getMcUuid(stateObj?.attributes, entityId);
+      const uuid = this._getMcUuid(stateObj?.attributes);
       if (uuid && mcGroups.get(uuid).length > 1) {
         if (!seenMcUuids.has(uuid)) {
           seenMcUuids.add(uuid);
@@ -2602,7 +2585,7 @@ class ShipmentTrackingCard extends HTMLElement {
         attrs.stored_date || '',
         attrs.parcel_size || '',
         this._allegroItems(attrs).join(','),
-        this._getMcUuid(attrs, entityId) || '',
+        this._getMcUuid(attrs) || '',
       ].join('|'));
     });
 
@@ -2804,6 +2787,10 @@ class ShipmentTrackingCard extends HTMLElement {
                 let subMetaHtml = `<span class="subitem-status ${subStatus.class}">${this._escapeHtml(subStatus.text)}</span>`;
                 if (subSize) {
                   subMetaHtml += `<span class="subitem-size">${this._escapeHtml(sizeLabel)} ${this._escapeHtml(subSize)}</span>`;
+                }
+                const subCode = subAttrs.open_code || subAttrs.pickup_code || subRaw.openCode;
+                if (!primaryOpenCode && subCode && this._isEnabled("show_list_pickup_code")) {
+                  subMetaHtml += `<span class="modal-mc-code-badge">${this._escapeHtml(subCode)}</span>`;
                 }
 
                 const allegroItems = this._allegroItems(subAttrs);
