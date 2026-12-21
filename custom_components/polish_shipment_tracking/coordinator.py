@@ -528,7 +528,7 @@ class ShipmentCoordinator(DataUpdateCoordinator):
             detail_tasks = []
             for parcel in parcels:
                 tracking_uid = parcel.get("trackingUid") if isinstance(parcel, dict) else None
-                if tracking_uid is None:
+                if tracking_uid is None or is_delivered(parcel, self.courier):
                     detail_tasks.append(asyncio.sleep(0, result=None))
                 else:
                     detail_tasks.append(self.api.get_parcel(tracking_uid))

@@ -41,6 +41,7 @@ class GlsApi:
     # GLS's endpoints for integrations like this one; mygls-tracking and mygls-user are reserved for the mobile app.
     TRACKING_SHIPMENT_URL = f"{API_BASE}/ha/tracking/shipment"
     SESSION_URL = f"{API_BASE}/ha/user/session"
+    USER_AGENT = "polish_shipment_tracking (Home Assistant)"
 
     def __init__(self, session: aiohttp.ClientSession, session_id: str | None = None):
         self._session = session
@@ -181,7 +182,7 @@ class GlsApi:
             if not ensure_session:
                 raise
             if self._session_id == session_id:
-                _LOGGER.info("GLS dropped session %s, registering a new one", session_id)
+                _LOGGER.info("GLS dropped the session, registering a new one")
                 self._session_id = str(uuid.uuid4())
                 self._session_registered = None
             return await self._send(method, url, json_data, ensure_session)
@@ -195,7 +196,7 @@ class GlsApi:
             "Accept": "application/json",
             "Accept-Language": "pl",
             "Content-Type": "application/json",
-            "User-Agent": "myGLS/1.6.0-217 (Android 14; Home Assistant) Flutter",
+            "User-Agent": self.USER_AGENT,
             "Authorization": f"Bearer {self._token}",
             "SessionId": self._session_id,
             **self._signed_headers(method, url),

@@ -4,6 +4,7 @@ import ast
 import asyncio
 import importlib.util
 import logging
+import runpy
 import sys
 import types
 import unittest
@@ -50,6 +51,44 @@ def _load_update_data():
             exec(compile(module, "coordinator.py", "exec"), namespace)
             return namespace["_async_update_data"]
     raise AssertionError("_async_update_data not found")
+
+
+def _load_fetch_parcels():
+    tree = ast.parse((COMPONENT / "coordinator.py").read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "_fetch_parcels":
+            namespace = {
+                "asyncio": asyncio,
+                "is_delivered": runpy.run_path(str(COMPONENT / "helpers.py"))["is_delivered"],
+                "_LOGGER": logging.getLogger("test_gls_parcels"),
+            }
+            module = ast.Module(body=[node], type_ignores=[])
+            exec(compile(module, "coordinator.py", "exec"), namespace)
+            return namespace["_fetch_parcels"]
+    raise AssertionError("_fetch_parcels not found")
+
+
+class FakeGlsApi:
+    def __init__(self, parcels):
+        self.parcels = parcels
+        self.detail_calls = []
+
+    async def get_parcels(self):
+        return {"content": self.parcels}
+
+    async def get_parcel(self, tracking_uid):
+        self.detail_calls.append(tracking_uid)
+        return {"trackingShipment": {"weight": 1.2}}
+
+
+class FetchingCoordinator:
+    courier = "gls"
+
+    def __init__(self, parcels):
+        self.api = FakeGlsApi(parcels)
+
+    def _persist_auth_if_changed(self):
+        pass
 
 
 class FailingCoordinator:
@@ -150,6 +189,7 @@ class FakeSession:
 
     def request(self, method, url, headers, json):
         session_id = headers["SessionId"]
+        self.user_agent = headers["User-Agent"]
         self.calls.append((method, url.rsplit("/", 1)[-1].split("?")[0], session_id))
         if url.endswith("/user/session"):
             self.known.add(json["sessionId"])
@@ -194,6 +234,14 @@ class GlsSessionTests(unittest.TestCase):
         self.assertEqual(api.export_auth_data()["session_id"], "old")
         self.assertEqual(session.calls, [("GET", "paged", "old")])
 
+    def test_user_agent_names_the_integration_and_not_the_app(self):
+        session = FakeSession(known_sessions=["old"])
+
+        asyncio.run(_api(session).get_parcels())
+
+        self.assertIn("polish_shipment_tracking", session.user_agent)
+        self.assertNotIn("myGLS", session.user_agent)
+
     def test_other_errors_do_not_replace_the_session(self):
         session = FakeSession(known_sessions=["old"], list_status=500)
         api = _api(session)
@@ -222,6 +270,22 @@ class GlsSessionTests(unittest.TestCase):
                 asyncio.run(api.get_parcels())
 
         self.assertEqual([call[1] for call in session.calls], ["paged", "session", "paged"])
+
+
+class GlsDetailTests(unittest.TestCase):
+    def test_details_are_fetched_only_for_parcels_on_the_way(self):
+        statuses = ["INDELIVERY", "DELIVERED", "RETURNED", "CANCELLED", "DELIVEREDPS"]
+        parcels = [
+            {"trackingUid": status, "shipmentNo": status, "progressBarIdent": status}
+            for status in statuses
+        ]
+        coordinator = FetchingCoordinator(parcels)
+
+        result = asyncio.run(_load_fetch_parcels()(coordinator))
+
+        self.assertEqual(coordinator.api.detail_calls, ["INDELIVERY", "DELIVEREDPS"])
+        self.assertEqual([parcel["shipmentNo"] for parcel in result], statuses)
+        self.assertEqual([parcel.get("weight") for parcel in result], [1.2, None, None, None, 1.2])
 
 
 class TokenPersistenceTests(unittest.TestCase):
