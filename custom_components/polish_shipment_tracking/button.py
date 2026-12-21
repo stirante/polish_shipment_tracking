@@ -5,6 +5,7 @@ from collections.abc import Callable
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import ATTR_RESTORED
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_registry import async_get as async_get_entity_registry
@@ -127,9 +128,12 @@ def _should_add_runtime_entity(
         # Another account already owns this unique ID.
         return False
 
-    # Registry entry exists for this account but runtime state is missing.
+    # Registry entry exists for this account but the entity is not running: it
+    # has no state, or only the "restored" placeholder Home Assistant leaves
+    # when the entry is unloaded (e.g. the reload after hiding a shipment).
     # StateMachine does not support `in`; use .get() instead.
-    return hass.states.get(entity_id) is None
+    state = hass.states.get(entity_id)
+    return state is None or bool(state.attributes.get(ATTR_RESTORED))
 
 
 def _get_refresh_all_unique_id(coordinator: ShipmentCoordinator) -> str:
